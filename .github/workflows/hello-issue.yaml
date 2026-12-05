@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       name:
-        description: 'Hello ○○ Issue の ○○ に入れる文字'
+        description: 'Name to insert into the issue title "Hello <name> Issue"'
         required: true
         type: string
 
