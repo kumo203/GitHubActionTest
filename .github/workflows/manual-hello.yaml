@@ -1,4 +1,4 @@
-name: Hello-GitHub-Action!
+name: Manual-GitHub-Action!
 on: workflow_dispatch
 jobs:
   hello-message:
