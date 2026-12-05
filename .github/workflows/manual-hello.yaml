@@ -1,0 +1,8 @@
+name: Hello-GitHub-Action!
+on: workflow_dispatch
+jobs:
+  hello-message:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: echo "This is manual run GitHub Action"
