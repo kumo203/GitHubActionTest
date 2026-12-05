@@ -1,0 +1,73 @@
+name: PR Summary (GPT via APIM, EN)
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write   # needed to post the comment
+
+jobs:
+  summarize:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Create PR diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git diff "$BASE_SHA...$HEAD_SHA" > full_diff.txt
+          # Limit to the first 200KB to avoid exceeding the token limit
+          head -c 200000 full_diff.txt > diff.txt
+          if [ "$(wc -c < full_diff.txt)" -gt 200000 ]; then
+            printf '\n\n(Diff is large; only the first 200KB was sent)\n' >> diff.txt
+          fi
+
+      - name: Call model (GPT via APIM)
+        env:
+          APIM_ENDPOINT: ${{ secrets.APIM_ENDPOINT }}
+          APIM_SUBSCRIPTION_KEY: ${{ secrets.APIM_SUBSCRIPTION_KEY }}
+          DEPLOYMENT: ${{ secrets.FOUNDRY_DEPLOYMENT }}
+        run: |
+          # Strip any trailing slash from the gateway URL
+          BASE_URL="$(printf '%s' "$APIM_ENDPOINT" | sed -E 's#/+$##')"
+
+          jq -n --arg model "$DEPLOYMENT" --rawfile diff diff.txt '{
+            model: $model,
+            max_completion_tokens: 2000,
+            messages: [
+              {role: "system", content: "You are a code reviewer. Summarize the PR diff concisely in English."},
+              {role: "user", content: ("Summarize the following PR diff, divided into purpose of the change, key changes, and points to note.\n\n" + $diff)}
+            ]
+          }' > req.json
+
+          curl -sS --fail-with-body "$BASE_URL/openai/v1/chat/completions" \
+            -H "Content-Type: application/json" \
+            -H "api-key: $APIM_SUBSCRIPTION_KEY" \
+            -d @req.json > res.json
+
+          jq -r '.choices[0].message.content // empty' res.json > summary.md
+
+          if [ ! -s summary.md ]; then
+            echo "::error::Could not extract summary text from the model response"
+            cat res.json
+            exit 1
+          fi
+
+      - name: Post summary as PR comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          {
+            echo "## 🤖 PR Summary (GPT)"
+            echo
+            cat summary.md
+          } > comment.md
+          gh pr comment "$PR_NUMBER" --body-file comment.md
+
