@@ -1,0 +1,7 @@
+version: 2
+updates:
+  # GitHub Actions(actions/checkout@v4, etc)
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "daily"
